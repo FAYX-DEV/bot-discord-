@@ -414,3 +414,579 @@ async def on_message(message):
                 discord.HTTPException
             ):
                 pass
+                # ============================================================
+# PARTIE 2 — CONFIGURATION ET MODÉRATION
+# À COLLER DIRECTEMENT SOUS LA PARTIE 1
+# ============================================================
+
+
+# ============================================================
+# CONFIGURATION DU SERVEUR
+# ============================================================
+
+@bot.tree.command(
+    name="setup",
+    description="Initialiser CART3R sur ce serveur"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(administrator=True)
+async def setup_cmd(interaction: discord.Interaction):
+
+    await ensure_guild(interaction.guild_id)
+
+    cfg = await get_config(interaction.guild_id)
+
+    embed = make_embed(
+        "CART3R — INSTALLATION TERMINÉE",
+        "Le système est initialisé sur ce serveur."
+    )
+
+    embed.add_field(
+        name="Anti-spam",
+        value="ACTIVÉ" if cfg["anti_spam"] else "DÉSACTIVÉ"
+    )
+
+    embed.add_field(
+        name="Anti-raid",
+        value="ACTIVÉ" if cfg["anti_raid"] else "DÉSACTIVÉ"
+    )
+
+    embed.add_field(
+        name="Anti-liens",
+        value="ACTIVÉ" if cfg["anti_link"] else "DÉSACTIVÉ"
+    )
+
+    await interaction.response.send_message(
+        embed=embed,
+        ephemeral=True
+    )
+
+
+@bot.tree.command(
+    name="config",
+    description="Afficher la configuration CART3R"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(manage_guild=True)
+async def config_cmd(interaction: discord.Interaction):
+
+    cfg = await get_config(interaction.guild_id)
+
+    embed = make_embed("⚙️ CONFIGURATION CART3R")
+
+    embed.add_field(
+        name="Anti-liens",
+        value="🟢 ON" if cfg["anti_link"] else "🔴 OFF"
+    )
+
+    embed.add_field(
+        name="Anti-spam",
+        value="🟢 ON" if cfg["anti_spam"] else "🔴 OFF"
+    )
+
+    embed.add_field(
+        name="Anti-raid",
+        value="🟢 ON" if cfg["anti_raid"] else "🔴 OFF"
+    )
+
+    embed.add_field(
+        name="Salon des logs",
+        value=f"<#{cfg['log_channel_id']}>"
+        if cfg["log_channel_id"] else "Non configuré"
+    )
+
+    embed.add_field(
+        name="Salon bienvenue",
+        value=f"<#{cfg['welcome_channel_id']}>"
+        if cfg["welcome_channel_id"] else "Non configuré"
+    )
+
+    await interaction.response.send_message(
+        embed=embed,
+        ephemeral=True
+    )
+
+
+@bot.tree.command(
+    name="logs_config",
+    description="Choisir le salon des journaux"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(administrator=True)
+async def logs_config(
+    interaction: discord.Interaction,
+    salon: discord.TextChannel
+):
+
+    await set_config(
+        interaction.guild_id,
+        "log_channel_id",
+        salon.id
+    )
+
+    await interaction.response.send_message(
+        f"✅ Salon des logs configuré : {salon.mention}",
+        ephemeral=True
+    )
+
+
+@bot.tree.command(
+    name="welcome_config",
+    description="Choisir le salon de bienvenue"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(administrator=True)
+async def welcome_config(
+    interaction: discord.Interaction,
+    salon: discord.TextChannel
+):
+
+    await set_config(
+        interaction.guild_id,
+        "welcome_channel_id",
+        salon.id
+    )
+
+    await interaction.response.send_message(
+        f"✅ Salon de bienvenue : {salon.mention}",
+        ephemeral=True
+    )
+
+
+@bot.tree.command(
+    name="anti_link",
+    description="Activer ou désactiver l'anti-liens"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(manage_guild=True)
+async def anti_link(
+    interaction: discord.Interaction,
+    actif: bool
+):
+
+    await set_config(
+        interaction.guild_id,
+        "anti_link",
+        int(actif)
+    )
+
+    await interaction.response.send_message(
+        f"🔗 Anti-liens : {'ACTIVÉ' if actif else 'DÉSACTIVÉ'}",
+        ephemeral=True
+    )
+
+
+@bot.tree.command(
+    name="anti_spam",
+    description="Activer ou désactiver l'anti-spam"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(manage_guild=True)
+async def anti_spam(
+    interaction: discord.Interaction,
+    actif: bool
+):
+
+    await set_config(
+        interaction.guild_id,
+        "anti_spam",
+        int(actif)
+    )
+
+    await interaction.response.send_message(
+        f"🛡️ Anti-spam : {'ACTIVÉ' if actif else 'DÉSACTIVÉ'}",
+        ephemeral=True
+    )
+
+
+@bot.tree.command(
+    name="anti_raid",
+    description="Activer ou désactiver l'anti-raid"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(manage_guild=True)
+async def anti_raid(
+    interaction: discord.Interaction,
+    actif: bool
+):
+
+    await set_config(
+        interaction.guild_id,
+        "anti_raid",
+        int(actif)
+    )
+
+    await interaction.response.send_message(
+        f"🚨 Anti-raid : {'ACTIVÉ' if actif else 'DÉSACTIVÉ'}",
+        ephemeral=True
+    )
+
+
+# ============================================================
+# MODÉRATION — BAN
+# ============================================================
+
+@bot.tree.command(
+    name="ban",
+    description="Bannir un membre"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(ban_members=True)
+async def ban(
+    interaction: discord.Interaction,
+    membre: discord.Member,
+    raison: str = "Aucune raison fournie"
+):
+
+    if membre.id == interaction.user.id:
+        return await interaction.response.send_message(
+            "❌ Tu ne peux pas te bannir toi-même.",
+            ephemeral=True
+        )
+
+    if not is_higher(interaction.user, membre):
+        return await interaction.response.send_message(
+            "❌ Hiérarchie des rôles insuffisante.",
+            ephemeral=True
+        )
+
+    if membre.top_role >= interaction.guild.me.top_role:
+        return await interaction.response.send_message(
+            "❌ Mon rôle doit être au-dessus du membre.",
+            ephemeral=True
+        )
+
+    await membre.ban(
+        reason=f"{interaction.user} : {raison}"
+    )
+
+    await add_case(
+        interaction.guild_id,
+        membre.id,
+        interaction.user.id,
+        "BAN",
+        raison
+    )
+
+    await interaction.response.send_message(
+        f"🔨 **{membre}** a été banni.\n"
+        f"Raison : {raison}"
+    )
+
+    await send_log(
+        interaction.guild,
+        make_embed(
+            "🔨 BANNISSEMENT",
+            f"Membre : {membre}\n"
+            f"Modérateur : {interaction.user.mention}\n"
+            f"Raison : {raison}"
+        )
+    )
+
+
+# ============================================================
+# MODÉRATION — KICK
+# ============================================================
+
+@bot.tree.command(
+    name="kick",
+    description="Expulser un membre"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(kick_members=True)
+async def kick(
+    interaction: discord.Interaction,
+    membre: discord.Member,
+    raison: str = "Aucune raison fournie"
+):
+
+    if not is_higher(interaction.user, membre):
+        return await interaction.response.send_message(
+            "❌ Hiérarchie des rôles insuffisante.",
+            ephemeral=True
+        )
+
+    if membre.top_role >= interaction.guild.me.top_role:
+        return await interaction.response.send_message(
+            "❌ Mon rôle doit être au-dessus du membre.",
+            ephemeral=True
+        )
+
+    await membre.kick(
+        reason=f"{interaction.user} : {raison}"
+    )
+
+    await add_case(
+        interaction.guild_id,
+        membre.id,
+        interaction.user.id,
+        "KICK",
+        raison
+    )
+
+    await interaction.response.send_message(
+        f"👢 **{membre}** a été expulsé.\n"
+        f"Raison : {raison}"
+    )
+
+    await send_log(
+        interaction.guild,
+        make_embed(
+            "👢 EXPULSION",
+            f"Membre : {membre}\n"
+            f"Modérateur : {interaction.user.mention}\n"
+            f"Raison : {raison}"
+        )
+    )
+
+
+# ============================================================
+# MODÉRATION — TIMEOUT
+# ============================================================
+
+@bot.tree.command(
+    name="timeout",
+    description="Mettre un membre en timeout"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(moderate_members=True)
+async def timeout_cmd(
+    interaction: discord.Interaction,
+    membre: discord.Member,
+    minutes: app_commands.Range[int, 1, 40320],
+    raison: str = "Aucune raison fournie"
+):
+
+    if not is_higher(interaction.user, membre):
+        return await interaction.response.send_message(
+            "❌ Hiérarchie insuffisante.",
+            ephemeral=True
+        )
+
+    if membre.top_role >= interaction.guild.me.top_role:
+        return await interaction.response.send_message(
+            "❌ Mon rôle doit être au-dessus du membre.",
+            ephemeral=True
+        )
+
+    await membre.timeout(
+        dt.timedelta(minutes=minutes),
+        reason=f"{interaction.user} : {raison}"
+    )
+
+    await add_case(
+        interaction.guild_id,
+        membre.id,
+        interaction.user.id,
+        "TIMEOUT",
+        f"{minutes} minutes — {raison}"
+    )
+
+    await interaction.response.send_message(
+        f"⏱️ {membre.mention} timeout pendant {minutes} minute(s)."
+    )
+
+    await send_log(
+        interaction.guild,
+        make_embed(
+            "⏱️ TIMEOUT",
+            f"Membre : {membre.mention}\n"
+            f"Durée : {minutes} minutes\n"
+            f"Raison : {raison}"
+        )
+    )
+
+
+@bot.tree.command(
+    name="untimeout",
+    description="Retirer le timeout d'un membre"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(moderate_members=True)
+async def untimeout(
+    interaction: discord.Interaction,
+    membre: discord.Member
+):
+
+    if not is_higher(interaction.user, membre):
+        return await interaction.response.send_message(
+            "❌ Hiérarchie insuffisante.",
+            ephemeral=True
+        )
+
+    await membre.timeout(None)
+
+    await add_case(
+        interaction.guild_id,
+        membre.id,
+        interaction.user.id,
+        "UNTIMEOUT",
+        "Timeout retiré"
+    )
+
+    await interaction.response.send_message(
+        f"✅ Timeout retiré pour {membre.mention}."
+    )
+
+
+# ============================================================
+# MODÉRATION — WARN
+# ============================================================
+
+@bot.tree.command(
+    name="warn",
+    description="Avertir un membre"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(moderate_members=True)
+async def warn(
+    interaction: discord.Interaction,
+    membre: discord.Member,
+    raison: str
+):
+
+    if not is_higher(interaction.user, membre):
+        return await interaction.response.send_message(
+            "❌ Hiérarchie insuffisante.",
+            ephemeral=True
+        )
+
+    await add_warning(
+        interaction.guild_id,
+        membre.id,
+        interaction.user.id,
+        raison
+    )
+
+    try:
+        await membre.send(
+            f"⚠️ Tu as reçu un avertissement sur "
+            f"**{interaction.guild.name}**.\nRaison : {raison}"
+        )
+    except discord.Forbidden:
+        pass
+
+    await interaction.response.send_message(
+        f"⚠️ {membre.mention} a reçu un avertissement."
+    )
+
+    await send_log(
+        interaction.guild,
+        make_embed(
+            "⚠️ AVERTISSEMENT",
+            f"Membre : {membre.mention}\n"
+            f"Modérateur : {interaction.user.mention}\n"
+            f"Raison : {raison}"
+        )
+    )
+
+
+# ============================================================
+# HISTORIQUE DES AVERTISSEMENTS
+# ============================================================
+
+@bot.tree.command(
+    name="warnings",
+    description="Voir les avertissements d'un membre"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(moderate_members=True)
+async def warnings(
+    interaction: discord.Interaction,
+    membre: discord.Member
+):
+
+    rows = await db_fetchall(
+        """
+        SELECT id, moderator_id, reason, created_at
+        FROM warnings
+        WHERE guild_id = ? AND user_id = ?
+        ORDER BY id DESC LIMIT 10
+        """,
+        (interaction.guild_id, membre.id)
+    )
+
+    if not rows:
+        return await interaction.response.send_message(
+            "Aucun avertissement enregistré.",
+            ephemeral=True
+        )
+
+    embed = make_embed(
+        f"📁 DOSSIER — {membre}"
+    )
+
+    for case_id, moderator_id, reason, created_at in rows:
+
+        embed.add_field(
+            name=f"Avertissement #{case_id}",
+            value=(
+                f"Modérateur : <@{moderator_id}>\n"
+                f"Raison : {reason}\n"
+                f"Date : {created_at}"
+            ),
+            inline=False
+        )
+
+    await interaction.response.send_message(
+        embed=embed,
+        ephemeral=True
+    )
+
+
+# ============================================================
+# HISTORIQUE COMPLET DES SANCTIONS
+# ============================================================
+
+@bot.tree.command(
+    name="historique",
+    description="Voir les sanctions d'un membre"
+)
+@app_commands.guild_only()
+@app_commands.checks.has_permissions(moderate_members=True)
+async def historique(
+    interaction: discord.Interaction,
+    membre: discord.Member
+):
+
+    rows = await db_fetchall(
+        """
+        SELECT id, action, moderator_id, reason, created_at
+        FROM mod_cases
+        WHERE guild_id = ? AND user_id = ?
+        ORDER BY id DESC LIMIT 10
+        """,
+        (interaction.guild_id, membre.id)
+    )
+
+    if not rows:
+        return await interaction.response.send_message(
+            "Aucune sanction enregistrée.",
+            ephemeral=True
+        )
+
+    embed = make_embed(
+        f"📂 HISTORIQUE — {membre}"
+    )
+
+    for case_id, action, moderator_id, reason, created_at in rows:
+
+        embed.add_field(
+            name=f"Dossier #{case_id} — {action}",
+            value=(
+                f"Modérateur : <@{moderator_id}>\n"
+                f"Raison : {reason}\n"
+                f"Date : {created_at}"
+            ),
+            inline=False
+        )
+
+    await interaction.response.send_message(
+        embed=embed,
+        ephemeral=True
+    )
+
+
+# ============================================================
+# FIN DE LA PARTIE 2
+# ============================================================
